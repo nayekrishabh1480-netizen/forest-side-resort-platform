@@ -1,6 +1,6 @@
 ﻿# Media credits and licence record
 
-This file records all third-party media included in the Forest Side Resort website. The selected photographs depict nearby landscapes and landmarks only; none depicts Forest Side Resort. No owner-supplied resort photographs were available for this phase.
+This file records third-party media and client-supplied property photographs included in the Forest Side Resort website. Destination images identify their named locations. Owner-supplied room and view photographs are recorded separately below.
 
 ## Licensed destination photographs
 
@@ -17,7 +17,7 @@ The `*` suffixes above refer to each image's `-desktop.avif`, `-desktop.webp`, `
 
 - Destination photographs appear in the homepage landscape sections, gallery and weather travel page with captions identifying the actual place.
 - The Chaukhamba hero is captioned as a peak viewed from Tungnath; it is not represented as a view from the resort.
-- Room/property photography remains an explicit notice until the resort owner supplies and approves photographs.
+- The room and window-view photographs listed below were supplied by the client as Forest Side Resort property imagery. Room categories, capacity, amenities, prices and availability remain controlled by owner-published records.
 - No video or live webcam is included. No suitable authorised video or verified live feed was obtained for this change.
 - No third-party photographs are used to represent guest reviews, cafes, rooms or resort facilities.
 
@@ -38,3 +38,19 @@ All stock assets below are illustrative only; they do not depict Forest Side Res
 | `experiences/mountain-valley-bonfire.{avif,webp}` | Gallery outdoor-experience reference | Greg Betanov | [Pexels photo 9323007](https://www.pexels.com/photo/bonfire-in-a-mountain-valley-9323007/) | Pexels License; no attribution required, credit appreciated | Illustrative mountain valley, exact location not asserted; verified from Pexels listing |
 
 Images were resized to a maximum 1600×1200 bounding box and encoded as AVIF and WebP. Source pages and general terms: [Pexels License](https://www.pexels.com/license/). Stock photography must not be used to assert room inventory, prices, facilities or experiences offered by the resort.
+
+## Client-supplied Forest Side Resort photographs
+
+These source JPEGs were provided in the client's local `Downloads/photos` folder on 2026-11-30. They are not third-party stock photographs. The photographer and an external licence were not identified in the supplied files; no external licence or photographer attribution is claimed. The website uses optimized local derivatives and does not upload or hotlink the originals.
+
+| Website asset | Supplied source filename | Website use | Creator / rights record | Changes |
+| --- | --- | --- | --- | --- |
+| `rooms/forest-side-room-01.{avif,webp}` | `WhatsApp Image 2026-11-30 at 19.1.jpeg` | Rooms page, gallery | Client-supplied; photographer not identified in source | EXIF orientation applied; resized within 1440×1440; AVIF and WebP derivatives |
+| `rooms/forest-side-room-02.{avif,webp}` | `WhatsApp Image 2026-11-30 at 19.10.0.jpeg` | Homepage, rooms page, gallery | Client-supplied; photographer not identified in source | EXIF orientation applied; resized within 1440×1440; AVIF and WebP derivatives |
+| `rooms/forest-side-room-03.{avif,webp}` | `WhatsApp Image 2026-11-30 at 19.10.03.jpeg` | Homepage, rooms page, gallery | Client-supplied; photographer not identified in source | EXIF orientation applied; resized within 1440×1440; AVIF and WebP derivatives |
+| `rooms/forest-side-room-04.{avif,webp}` | `WhatsApp Image 2026-11-30 at 19.10.05.jpeg` | Rooms page, gallery | Client-supplied; photographer not identified in source | EXIF orientation applied; resized within 1440×1440; AVIF and WebP derivatives |
+| `property/forest-side-window-view-01.{avif,webp}` | `WhatsApp Image 2026-11-30 at 19.10..jpeg` | Homepage, gallery | Client-supplied; photographer not identified in source | EXIF orientation applied; resized within 1440×1440; AVIF and WebP derivatives |
+| `property/forest-side-window-view-02.{avif,webp}` | `WhatsApp Image 2026-11-30 at 19.10.04.jpeg` | Gallery | Client-supplied; photographer not identified in source | EXIF orientation applied; resized within 1440×1440; AVIF and WebP derivatives |
+| `property/forest-side-mountain-view-01.{avif,webp}` | `WhatsApp Image 2026-11-30 at 19.10.02.jpeg` | Gallery | Client-supplied; photographer not identified in source | EXIF orientation applied; resized within 1440×1440; AVIF and WebP derivatives |
+
+The low-resolution composite `WhatsApp Image 2026-11-30 at 19.jpeg` was not integrated because it contains a visible watermark and combines multiple photos. Original files remain untouched in the client downloads folder.

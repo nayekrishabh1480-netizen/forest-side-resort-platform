@@ -47,17 +47,23 @@ export async function submitBookingForm<T extends BookingRequestResult>(
 }
 
 export function notificationDeliveryMessage(result: BookingRequestResult): string {
-  const notifications = [result.ownerNotification, result.emailNotification, result.whatsappNotification].filter(
-    (notification): notification is { sent: boolean } => Boolean(notification),
+  const guestUpdates = [result.emailNotification, result.whatsappNotification].filter(
+    (notification): notification is { sent: boolean } => notification !== undefined,
   );
 
-  if (notifications.some((notification) => !notification.sent)) {
-    return 'Your request was saved, but an automatic notification could not be delivered. The resort may contact you using the phone number you provided.';
+  if (guestUpdates.some((notification) => notification.sent)) {
+    return 'An automatic update has been sent to you. The resort will review your request.';
   }
   if (result.ownerNotification?.sent) {
-    return 'Your request was saved and the resort team has been notified.';
+    return 'The resort team has been notified and will review your request.';
   }
-  return 'Your request was saved. The resort will review it and contact you using the phone number you provided.';
+  const knownNotifications = [result.ownerNotification, ...guestUpdates].filter(
+    (notification): notification is { sent: boolean } => notification !== undefined,
+  );
+  if (knownNotifications.length === 0) {
+    return 'Notification delivery status is not available. The resort will review your request.';
+  }
+  return 'An automatic update could not be delivered. The resort may contact you using the phone number you provided.';
 }
 
 export function nextDate(value: string): string {

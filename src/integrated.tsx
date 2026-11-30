@@ -1,211 +1,242 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, CheckCircle2, Copy, Leaf, Menu, MessageCircle, Mountain, Utensils, X } from 'lucide-react';
-import { ApiError, api, API_URL, safeExternalUrl } from './api';
+import { lazy, Suspense, useEffect } from 'react';
+import { Route, Routes, useLocation } from 'react-router-dom';
 import HomePage from './HomePage';
-import LocalImage from './components/LocalImage';
-import { buildWhatsAppUrl, generalWhatsAppMessage, isWhatsAppConfigured } from './utils/whatsapp';
-import { nextDate, notificationDeliveryMessage, submitBookingForm, type BookingRequestResult } from './utils/booking';
+import { PageShell } from './components/layout/PageShell';
+import { RoomsPage } from './pages/RoomsPage';
+import { RestaurantPage } from './pages/RestaurantPage';
+import { WeatherPage } from './pages/WeatherPage';
+import { ExplorePage } from './pages/ExplorePage';
+import {
+  AboutPage,
+  BookingPage,
+  ContactPage,
+  GalleryPage,
+  HospitalityPage,
+  LegalPage,
+  PricingPage,
+} from './pages/PublicPages';
 
-type Row = Record<string, any>;
-const publicLinks = [['The stay','/about'],['Rooms','/rooms'],['Weather','/weather'],['Rates','/pricing'],['Explore','/attractions'],['Dining','/hospitality'],['Gallery','/gallery'],['Contact','/contact']];
-const adminLinks = [['Overview','/admin'],['Enquiries','/admin/enquiries'],['Bookings','/admin/bookings'],['Guests','/admin/guests'],['Rooms','/admin/rooms'],['Guest preferences','/admin/preferences'],['Local listings','/admin/local-listings'],['Reviews','/admin/reviews'],['Pricing','/admin/pricing'],['Notifications','/admin/notifications'],['Traveller imports','/admin/imports'],['Marketing sources','/admin/marketing'],['Website settings','/admin/settings'],['Administrators','/admin/users'],['Analytics','/admin/analytics']];
-const titleMap: Record<string,string> = {'/':'Forest Side Resort | Guptkashi, Uttarakhand','/about':'About the Stay | Forest Side Resort','/rooms':'Rooms & Amenities | Forest Side Resort','/book':'Booking Request | Forest Side Resort','/weather':'Weather & Travel | Forest Side Resort','/pricing':'Seasonal Pricing | Forest Side Resort','/attractions':'Local Attractions & CafÃ©s | Forest Side Resort','/hospitality':'Meal Preferences | Forest Side Resort','/gallery':'Gallery | Forest Side Resort','/contact':'Contact | Forest Side Resort'};
+const AdminLogin = lazy(() =>
+  import('./pages/admin/AdminPortal').then((m) => ({ default: m.AdminLogin })),
+);
+const AdminGate = lazy(() =>
+  import('./pages/admin/AdminPortal').then((m) => ({ default: m.AdminGate })),
+);
 
-function useResource<T>(path: string, refresh = 0) {
-  const [state,setState] = useState<{data:T|null;loading:boolean;error:string|null}>({data:null,loading:true,error:null});
-  useEffect(()=>{let active=true; setState(s=>({...s,loading:true,error:null})); api<T>(path).then(data=>active&&setState({data,loading:false,error:null})).catch(error=>active&&setState({data:null,loading:false,error:error instanceof Error?error.message:'Could not load information.'})); return ()=>{active=false};},[path,refresh]);
-  return state;
+const TITLE_MAP: Record<string, string> = {
+  '/': 'Forest Side Resort | Guptkashi, Rudraprayag, Uttarakhand',
+  '/about': 'About the Stay | Forest Side Resort',
+  '/rooms': 'Stay & Rooms | Forest Side Resort, Guptkashi',
+  '/stay': 'Stay & Rooms | Forest Side Resort, Guptkashi',
+  '/restaurant': 'Restaurant & Dining | Forest Side Resort, Guptkashi',
+  '/book': 'Booking Request | Forest Side Resort',
+  '/booking': 'Booking Request | Forest Side Resort',
+  '/weather': 'Live Mountain Weather & Travel | Forest Side Resort',
+  '/pricing': 'Seasonal Pricing & Quotes | Forest Side Resort',
+  '/attractions': 'Explore Rudraprayag & Guptkashi | Forest Side Resort',
+  '/explore': 'Explore Rudraprayag & Guptkashi | Forest Side Resort',
+  '/experiences': 'Himalayan Experiences | Forest Side Resort',
+  '/hospitality': 'Meal Preferences | Forest Side Resort',
+  '/gallery': 'Photo Gallery | Forest Side Resort',
+  '/contact': 'Contact & Directions | Forest Side Resort',
+  '/privacy': 'Privacy Policy | Forest Side Resort',
+  '/terms': 'Terms & House Rules | Forest Side Resort',
+  '/admin/login': 'Staff Sign In | Forest Side Resort',
+};
+
+function SeoAndScroll() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    document.title =
+      TITLE_MAP[pathname] ??
+      (pathname.startsWith('/admin')
+        ? 'Resort Management | Forest Side Resort'
+        : 'Forest Side Resort | Guptkashi, Uttarakhand');
+
+    let meta = document.querySelector('meta[name="robots"]');
+    if (pathname.startsWith('/admin')) {
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.setAttribute('name', 'robots');
+        document.head.appendChild(meta);
+      }
+      meta.setAttribute('content', 'noindex,nofollow');
+    } else {
+      meta?.remove();
+    }
+  }, [pathname]);
+
+  return null;
 }
-function Loading({label='Loadingâ€¦'}:{label?:string}) { return <p className="muted-note" role="status" aria-live="polite">{label}</p>; }
-function ErrorState({message,retry}:{message:string;retry?:()=>void}) { return <div className="admin-note" role="alert"><span>{message}</span>{retry&&<button className="text-link" onClick={retry}>Try again</button>}</div>; }
-function Empty({children}:{children:string}) { return <div className="admin-empty"><span className="empty-icon"><Leaf/></span><h3>{children}</h3></div>; }
-function Eyebrow({children}:{children:ReactNode}) { return <div className="eyebrow"><span/>{children}</div>; }
-function Button({children,className='',...props}:{children:ReactNode;className?:string;[key:string]:any}) { return <button className={`button button-primary ${className}`} {...props}>{children}</button>; }
-function WhatsAppLink({children='WhatsApp enquiry',message=generalWhatsAppMessage,className='text-link'}:{children?:ReactNode;message?:string|(()=>string);className?:string}) { if(!isWhatsAppConfigured())return null;const initial=buildWhatsAppUrl(typeof message==='string'?message:generalWhatsAppMessage);if(!initial)return null;return <a className={className} href={initial} target="_blank" rel="noopener noreferrer" onClick={event=>{const value=typeof message==='function'?message():message;const url=buildWhatsAppUrl(value);if(!url){event.preventDefault();return;}event.currentTarget.href=url;}}>{children}<MessageCircle size={16}/></a>; }
 
-function Header({transparent=false}:{transparent?:boolean}) { const [open,setOpen]=useState(false); return <header className={`site-header${transparent?' site-header-transparent':''}`}><Link className="brand" to="/"><span className="brand-mark"><Mountain size={20}/></span><span>FOREST SIDE<small>GUPTKASHI · UTTARAKHAND</small></span></Link><button className="menu-toggle" aria-label={open?'Close navigation':'Open navigation'} aria-expanded={open} onClick={()=>setOpen(!open)}>{open?<X/>:<Menu/>}</button><nav className={open?'public-nav is-open':'public-nav'} aria-label="Main navigation">{publicLinks.map(([label,path])=><NavLink key={path} to={path} onClick={()=>setOpen(false)}>{label}</NavLink>)}<Link className="nav-book" to="/book" onClick={()=>setOpen(false)}>Book your stay <ArrowUpRight size={15}/></Link><WhatsAppLink className="nav-whatsapp">WhatsApp</WhatsAppLink></nav></header>; }
-function Footer() { const {data}=useResource<Row>('/contact'); return <footer className="footer"><div className="footer-top"><Link className="brand brand-light" to="/"><span className="brand-mark"><Mountain size={20}/></span><span>FOREST SIDE<small>GUPTKASHI · UTTARAKHAND</small></span></Link><p>A quieter place to pause<br/>on the way to the mountains.</p><Link className="text-link light-link" to="/book">Start a booking request <ArrowUpRight size={16}/></Link><WhatsAppLink className="text-link light-link">WhatsApp the resort</WhatsAppLink></div><div className="footer-bottom"><span>{data?.location||'Guptkashi, Rudraprayag, Uttarakhand'}</span><span>{data?.phone||'Contact details are being confirmed'}</span><span>© Forest Side Resort</span></div></footer>; }
-function Shell({children,transparentHeader=false}:{children:ReactNode;transparentHeader?:boolean}) { return <><a className="skip-link" href="#main">Skip to content</a><Header transparent={transparentHeader}/><main id="main">{children}</main><Footer/><WhatsAppLink className="mobile-whatsapp">WhatsApp enquiry</WhatsAppLink></>; }
-function Seo() { const {pathname}=useLocation(); useEffect(()=>{document.title=titleMap[pathname]??(pathname.startsWith('/admin')?'Resort Management | Forest Side Resort':'Forest Side Resort | Guptkashi');let meta=document.querySelector('meta[name="robots"]');if(pathname.startsWith('/admin')){if(!meta){meta=document.createElement('meta');meta.setAttribute('name','robots');document.head.appendChild(meta)}meta.setAttribute('content','noindex,nofollow')}else meta?.remove();},[pathname]);return null; }
-
-function Home() { return <Shell transparentHeader><HomePage/></Shell>; }
-function ListingCard({row,icon}:{row:Row;icon:ReactNode}) { const fallback=`https://maps.google.com/?q=${encodeURIComponent(`${row.name} ${row.address||'Guptkashi Uttarakhand'}`)}`;const map=safeExternalUrl(row.mapsUrl,fallback);return <article className="attraction-card"><div className="attraction-icon">{icon}</div><span>{row.distanceKm!=null?`${row.distanceKm} KM AWAY`:'LOCAL LISTING'}</span><h3>{row.name}</h3><p>{row.description||row.address||'Details to be confirmed.'}</p>{row.openingHours&&<p>{row.openingHours}</p>}<a className="text-link" href={map} target="_blank" rel="noreferrer">Explore on map <ArrowUpRight size={15}/></a></article>; }
-
-function PageHero({eyebrow,title,body}:{eyebrow:string;title:ReactNode;body:string}) { return <div className="interior-hero"><div className="interior-copy"><Eyebrow>{eyebrow}</Eyebrow><h1>{title}</h1><p>{body}</p></div></div>; }
-function RoomsPage(){const {data,loading,error}=useResource<Row[]>('/rooms');const demo=[{asset:'uttarakhand-guest-room',alt:'Illustrative guest room in Saraikhet, Uttarakhand'},{asset:'wooden-mountain-bedroom',alt:'Illustrative wooden A-frame bedroom with mountain view'}];return <Shell><PageHero eyebrow="REST WELL" title={<>Room to settle<br/>into <em>the journey.</em></>} body="Owner-published room details are shown when available. Stock photographs below are illustrative and do not depict Forest Side Resort."/><p className="media-owner-note">Illustrative photography ? actual property photographs pending. Sample images do not confirm room categories, amenities, prices or availability.</p><section className="section-pad"><div className="room-grid">{demo.map((x,i)=><article className="room-card" key={x.asset}><img src={`/assets/images/rooms/${x.asset}-demo.webp`} alt={x.alt} loading="lazy"/><div className="room-card-body"><span className="card-index">SAMPLE ROOM CONCEPT {i+1}</span><h3>{i===0?'Sample mountain-view room':'Sample wooden bedroom'}</h3><p>Illustration only. Occupancy, facilities and room configuration await resort-owner confirmation.</p><p>Demonstration availability: not live inventory. Sample tariffs are not displayed.</p></div></article>)}</div>{loading?<Loading/>:error?<ErrorState message={error}/>:data?.length?<div className="room-grid">{data.map((r:Row)=><article className="room-card" key={r.id}><div className="room-card-body"><span className="card-index">CAPACITY {r.maxOccupancy}</span><h3>{r.name}</h3><p>{r.description||'Room description not provided.'}</p><p>{r.inventoryConfigured?'Availability is confirmed by request.':'No room inventory configured yet.'}</p><Link className="text-link" to={`/book?roomTypeId=${r.id}`}>Request this room <ArrowRight size={16}/></Link></div></article>)}</div>:<Empty>No owner-published room categories are available.</Empty>}</section><TariffTable/></Shell>;}
-
-function TariffTable(){const [date,setDate]=useState('');const [rates,setRates]=useState<Row[]|null>(null);const [quote,setQuote]=useState<Row|null>(null);const [err,setErr]=useState('');const [busy,setBusy]=useState(false);const {data:history}=useResource<Row[]>('/price-history');const fetchRates=async(e:FormEvent)=>{e.preventDefault();setBusy(true);setErr('');setQuote(null);try{const result=await api<Row[]>(`/tariffs${date?`?date=${date}`:''}`);setRates(result);}catch(x){setErr((x as Error).message);}finally{setBusy(false);}};const getQuote=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();setBusy(true);setErr('');setQuote(null);const d=new FormData(e.currentTarget);try{setQuote(await api<Row>('/price-quote',{method:'POST',body:JSON.stringify({checkIn:d.get('checkIn'),checkOut:d.get('checkOut'),...(d.get('roomTypeId')?{roomTypeId:d.get('roomTypeId')}: {})})}));}catch(x){setErr((x as Error).message);}finally{setBusy(false);}};const rooms=useResource<Row[]>('/rooms');return <section className="tariff section-pad"><Eyebrow>OWNER APPROVED RATES</Eyebrow><h2>Discover your dates</h2><form className="request-form" onSubmit={getQuote}><div className="form-row"><label className="field">Check-in<input name="checkIn" type="date" required min={new Date().toISOString().slice(0,10)}/></label><label className="field">Check-out<input name="checkOut" type="date" required min={new Date().toISOString().slice(0,10)}/></label><label className="field">Room category<select name="roomTypeId"><option value="">Any configured rate</option>{rooms.data?.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label></div><Button type="submit" disabled={busy}>{busy?'Checkingâ€¦':'Get date quote'} <ArrowRight size={16}/></Button></form>{err&&<ErrorState message={err}/ >}{quote&&<div className="admin-panel" role="status"><h3>{quote.status==='QUOTE_READY'?`Estimated total: ${quote.currency} ${quote.accommodationTotal}`:'Tariff not fully configured'}</h3><p>{quote.nights} nights Â· {quote.checkIn} to {quote.checkOut}. {quote.additionalCharges}</p>{quote.nightly?.map((n:Row)=><p key={n.date}>{n.date}: {n.amount?`${n.currency} ${n.amount} Â· ${n.rateName}`:'No published tariff for this date'}</p>)}</div>}<form className="form-row" onSubmit={fetchRates}><label className="field">Tariffs effective on<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label><Button type="submit" className="button-outline" disabled={busy}>Show rates</Button></form>{rates?.length?<div className="table-scroll"><table><thead><tr><th>Room</th><th>Season</th><th>Day</th><th>Rate</th><th>Effective</th></tr></thead><tbody>{rates.map(r=><tr key={r.id}><td>{r.roomType?.name||'All room types'}</td><td>{r.season}</td><td>{r.dayType}</td><td>{r.currency} {r.amount}</td><td>{r.validFrom} â€“ {r.validTo}</td></tr>)}</tbody></table></div>:rates&&<Empty>No published tariffs for that date</Empty>}<h3>Published price history</h3>{history?.length?<div className="table-scroll"><table><thead><tr><th>Room</th><th>Season</th><th>Rate</th><th>Effective dates</th></tr></thead><tbody>{history.map(r=><tr key={r.id}><td>{r.roomType?.name||'All room types'}</td><td>{r.season} Â· {r.dayType}</td><td>{r.currency} {r.amount}</td><td>{r.effectiveFrom} â€“ {r.effectiveTo||'â€”'}</td></tr>)}</tbody></table></div>:<p className="muted-note">No historical tariffs have been published.</p>}</section>;}
-
-function BookingForm(){
-  const query=new URLSearchParams(window.location.search);
-  const initialCheckIn=query.get('checkIn')||'';
-  const [status,setStatus]=useState('');
-  const [reference,setReference]=useState('');
-  const [error,setError]=useState('');
-  const [delivery,setDelivery]=useState('');
-  const [copyMessage,setCopyMessage]=useState('');
-  const [busy,setBusy]=useState(false);
-  const [checkingAvailability,setCheckingAvailability]=useState(false);
-  const [availability,setAvailability]=useState<Row|null>(null);
-  const [availabilityError,setAvailabilityError]=useState('');
-  const [checkInDate,setCheckInDate]=useState(initialCheckIn);
-  const [checkOutDate,setCheckOutDate]=useState(query.get('checkOut')||'');
-  const rooms=useResource<Row[]>('/rooms');
-  const formRef=useRef<HTMLFormElement>(null);
-  const submittingRef=useRef(false);
-  const dateMin=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
-  const checkOutMin=checkInDate?nextDate(checkInDate):dateMin;
-
-  async function checkAvailability(){
-    if(submittingRef.current||checkingAvailability)return;
-    const form=formRef.current;
-    if(!form||!form.reportValidity())return;
-    const data=new FormData(form);
-    setAvailability(null);
-    setAvailabilityError('');
-    setCheckingAvailability(true);
-    try{
-      setAvailability(await api<Row>('/availability',{method:'POST',body:JSON.stringify({checkIn:data.get('checkIn'),checkOut:data.get('checkOut'),guests:Number(data.get('guests')),roomTypeId:data.get('roomTypeId')||undefined})}));
-    }catch{
-      setAvailabilityError('We could not check those dates right now. You can still send a booking request for the resort to review.');
-    }finally{
-      setCheckingAvailability(false);
-    }
-  }
-
-  async function submit(e:FormEvent<HTMLFormElement>){
-    e.preventDefault();
-    if(submittingRef.current)return;
-    const form=formRef.current;
-    if(!form||!form.reportValidity())return;
-    submittingRef.current=true;
-    setBusy(true);
-    setError('');
-    setReference('');
-    setStatus('');
-    setDelivery('');
-    setCopyMessage('');
-    const data=new FormData(form);
-    try{
-      const result=await submitBookingForm(data,payload=>api<BookingRequestResult>('/booking-requests',{method:'POST',body:JSON.stringify(payload)}),()=>formRef.current?.reset());
-      setReference(result.reference);
-      setStatus(result.status);
-      setDelivery(notificationDeliveryMessage(result));
-      setError('');
-      setAvailability(null);
-      setCheckInDate('');
-      setCheckOutDate('');
-    }catch(x){
-      const safeMessages:Record<string,string>={
-        NETWORK_ERROR:'The resort service could not be reached. Your details are still here; please try again shortly.',
-        INVALID_STAY_DATES:'Check-out must be after check-in. Choose valid future dates and try again.',
-        VALIDATION_ERROR:'Please review the dates, guest count and contact details, then try again.',
-        INVALID_ROOM_TYPE:'That room preference is no longer available. Choose another option or select no preference.',
-        GUEST_COUNT_EXCEEDS_CAPACITY:'That room category cannot accommodate this guest count. Choose another category or select no preference.',
-        ROOM_DATE_CONFLICT:'We could not accept that room request for those dates. Please change the dates or contact the resort.',
-      };
-      setError(x instanceof ApiError?safeMessages[x.code]||'We could not submit your request. Your details are still here; please try again or contact the resort.':'We could not submit your request. Your details are still here; please try again or contact the resort.');
-    }finally{
-      submittingRef.current=false;
-      setBusy(false);
-    }
-  }
-
-  async function copyReference(){
-    try{
-      if(!navigator.clipboard?.writeText)throw new Error('Clipboard unavailable');
-      await navigator.clipboard.writeText(reference);
-      setCopyMessage('Copied');
-    }catch{
-      setCopyMessage('Select the reference to copy');
-    }
-  }
-
-  const availabilityMessage=availability?.availabilityKnown===false
-    ?'The resort is confirming room availability manually. Continue with a request and the team will check your dates. This check does not reserve a room.'
-    :availability?.availabilityKnown===true
-      ?availability.status==='INFORMATIONAL_ONLY'
-        ?'Availability information is shown for your dates. The resort must confirm your request before a reservation is made.'
-        :'No suitable room inventory is currently listed for these dates. Contact the resort to discuss options; this check does not reserve a room.'
-      :'';
-
-  return <section className="form-section section-pad"><div className="form-intro"><Eyebrow>YOUR JOURNEY STARTS HERE</Eyebrow><h2>Tell us about your stay.</h2><p>Availability results are informational. A reservation is only confirmed by the resort after review.</p></div><div>
-    <form ref={formRef} className="request-form booking-request-form" onSubmit={submit}>
-      <div className="form-row booking-dates-row">
-        <Field label="Check-in" name="checkIn" type="date" required min={dateMin} value={checkInDate} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>setCheckInDate(event.target.value)}/>
-        <Field label="Check-out" name="checkOut" type="date" required min={checkOutMin} value={checkOutDate} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>setCheckOutDate(event.target.value)}/>
-        <Field label="Guests" name="guests" type="number" required min="1" max="20" step="1" defaultValue={query.get('guests')||'2'}/>
-      </div>
-      <label className="field">Room preference<select name="roomTypeId" defaultValue={query.get('roomTypeId')||''} disabled={rooms.loading}><option value="">No preference</option>{rooms.data?.map(r=><option key={r.id} value={r.id}>{r.name} · up to {r.maxOccupancy}</option>)}</select></label>
-      <div className="form-row"><Field label="Your name" name="name" required autoComplete="name" minLength={2} maxLength={180}/><Field label="Phone number" name="phone" type="tel" required autoComplete="tel" minLength={7} maxLength={40} pattern="\+?[0-9\s().-]{7,40}" title="Use 7–40 characters containing a phone number, spaces or common phone punctuation."/></div>
-      <Field label="Email address" name="email" type="email" autoComplete="email" maxLength={320}/>
-      <Field label="Special requests" name="specialRequests" as="textarea" maxLength={2000}/>
-      <label className="check-field"><input name="whatsappOptIn" type="checkbox"/><span>I consent to receive booking and travel updates by WhatsApp. Optional.</span></label>
-      <div className="form-submit"><Button type="submit" disabled={busy||checkingAvailability}>{busy?'Sending request…':'Submit booking request'} <ArrowRight size={16}/></Button><button className="button button-outline" type="button" onClick={checkAvailability} disabled={busy||checkingAvailability}>{checkingAvailability?'Checking dates…':'Check availability'}</button><WhatsAppLink className="button button-outline" message={()=>{const values=formRef.current?new FormData(formRef.current):null;const checkIn=String(values?.get('checkIn')||'');const checkOut=String(values?.get('checkOut')||'');const guests=String(values?.get('guests')||'');return `Hello, I would like to enquire about a stay${checkIn&&checkOut?` from ${checkIn} to ${checkOut}`:''}${guests?` for ${guests} guests`:''} at Forest Side Resort, Guptkashi.`;}}>Enquire on WhatsApp</WhatsAppLink></div>
-      <p className="muted-note">Availability information is not a reservation. The resort confirms each booking request.</p>
-    </form>
-    {error&&<ErrorState message={error}/>}
-    {availabilityError&&<ErrorState message={availabilityError}/>}
-    {availability&&<div className="booking-availability-note" role="status"><p>{availabilityMessage}</p>{availability.roomTypes?.map((room:Row)=><p className="booking-room-availability" key={room.roomTypeId}>{room.roomType}: {room.availableCount} room{room.availableCount===1?'':'s'} shown available</p>)}</div>}
-    {reference&&<section className="booking-success" role="status" aria-labelledby="booking-success-title">
-      <header className="booking-success-heading"><span className="booking-success-icon" aria-hidden="true"><CheckCircle2 size={25}/></span><div><Eyebrow>REQUEST RECEIVED</Eyebrow><h2 id="booking-success-title">Your request has been received!</h2><p>Thank you for choosing Forest Side Resort. We’re glad you’re planning a stay in the mountains.</p></div></header>
-      <div className="booking-reference-box"><span>BOOKING REFERENCE</span><div><code>{reference}</code><button type="button" className="booking-copy-button" onClick={copyReference} aria-label="Copy booking reference"><Copy size={15}/><span>Copy reference</span></button></div>{copyMessage&&<small role="status">{copyMessage}</small>}</div>
-      <p className="booking-request-status">{status==='REQUESTED'?'REQUESTED · AWAITING REVIEW':'AWAITING RESORT REVIEW'}</p>
-      <p className="booking-delivery-message">{delivery}</p>
-      <div className="booking-next-steps"><h3>What happens next?</h3><ol><li>The resort team reviews your requested dates and room preference.</li><li>The resort contacts you about availability and tariff.</li><li>Your reservation is confirmed only after the resort accepts your request.</li></ol></div>
-      <p className="booking-important-notice">This is a booking request, not a confirmed reservation. Your stay is confirmed only after the resort reviews and accepts your request.</p>
-      <p className="booking-closing">We look forward to welcoming you to the mountains.</p>
-    </section>}
-  </div></section>;
+export default function IntegratedApp() {
+  return (
+    <>
+      <SeoAndScroll />
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <PageShell transparentHeader>
+              <HomePage />
+            </PageShell>
+          }
+        />
+        <Route
+          path="/about"
+          element={
+            <PageShell>
+              <AboutPage />
+            </PageShell>
+          }
+        />
+        <Route
+          path="/rooms"
+          element={
+            <PageShell>
+              <RoomsPage />
+            </PageShell>
+          }
+        />
+        <Route
+          path="/stay"
+          element={
+            <PageShell>
+              <RoomsPage />
+            </PageShell>
+          }
+        />
+        <Route
+          path="/restaurant"
+          element={
+            <PageShell>
+              <RestaurantPage />
+            </PageShell>
+          }
+        />
+        <Route
+          path="/book"
+          element={
+            <PageShell>
+              <BookingPage />
+            </PageShell>
+          }
+        />
+        <Route
+          path="/booking"
+          element={
+            <PageShell>
+              <BookingPage />
+            </PageShell>
+          }
+        />
+        <Route
+          path="/pricing"
+          element={
+            <PageShell>
+              <PricingPage />
+            </PageShell>
+          }
+        />
+        <Route
+          path="/weather"
+          element={
+            <PageShell>
+              <WeatherPage />
+            </PageShell>
+          }
+        />
+        <Route
+          path="/attractions"
+          element={
+            <PageShell>
+              <ExplorePage mode="explore" />
+            </PageShell>
+          }
+        />
+        <Route
+          path="/explore"
+          element={
+            <PageShell>
+              <ExplorePage mode="explore" />
+            </PageShell>
+          }
+        />
+        <Route
+          path="/experiences"
+          element={
+            <PageShell>
+              <ExplorePage mode="experiences" />
+            </PageShell>
+          }
+        />
+        <Route
+          path="/hospitality"
+          element={
+            <PageShell>
+              <HospitalityPage />
+            </PageShell>
+          }
+        />
+        <Route
+          path="/gallery"
+          element={
+            <PageShell>
+              <GalleryPage />
+            </PageShell>
+          }
+        />
+        <Route
+          path="/contact"
+          element={
+            <PageShell>
+              <ContactPage />
+            </PageShell>
+          }
+        />
+        <Route
+          path="/privacy"
+          element={
+            <PageShell>
+              <LegalPage type="privacy" />
+            </PageShell>
+          }
+        />
+        <Route
+          path="/terms"
+          element={
+            <PageShell>
+              <LegalPage type="terms" />
+            </PageShell>
+          }
+        />
+        <Route
+          path="/admin/login"
+          element={
+            <Suspense fallback={<div className="p-8 text-sm text-[#777D76]">Loading…</div>}>
+              <AdminLogin />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/admin/*"
+          element={
+            <Suspense fallback={<div className="p-8 text-sm text-[#777D76]">Loading…</div>}>
+              <AdminGate />
+            </Suspense>
+          }
+        />
+        <Route
+          path="*"
+          element={
+            <PageShell transparentHeader>
+              <HomePage />
+            </PageShell>
+          }
+        />
+      </Routes>
+    </>
+  );
 }
-function Field({label,name,type='text',required=false,as='input',...props}:{label:string;name:string;type?:string;required?:boolean;as?:'input'|'textarea';[key:string]:any}){const id=`field-${name}`;return <div className="field"><label htmlFor={id}>{label}{required&&' *'}</label>{as==='textarea'?<textarea id={id} name={name} rows={4} required={required} {...props}/>:<input id={id} name={name} type={type} required={required} {...props}/>}</div>;}
-
-function EnquiryForm({meal=false}:{meal?:boolean}){const [message,setMessage]=useState('');const [error,setError]=useState('');const [busy,setBusy]=useState(false);const meals=useResource<Row[]>('/meal-options');async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError('');setMessage('');const f=new FormData(e.currentTarget);try{let result:Row;if(meal){result=await api<Row>('/meal-preferences',{method:'POST',body:JSON.stringify({name:f.get('name'),phone:f.get('phone')||undefined,email:f.get('email')||undefined,dietaryPreference:f.get('dietaryPreference')||undefined,allergies:f.get('allergies')||undefined,specialNeeds:f.get('specialNeeds')||undefined,arrivalMealTime:f.get('arrivalMealTime')||undefined,whatsappOptIn:f.get('whatsappOptIn')==='on'})});}else{result=await api<Row>('/enquiries',{method:'POST',body:JSON.stringify({name:f.get('name'),phone:f.get('phone'),email:f.get('email')||'',message:f.get('message')})});}setMessage(meal?result.message:`Enquiry received. Reference: ${result.reference}.`);e.currentTarget.reset();}catch(x){setError((x as Error).message);}finally{setBusy(false);}}return <form className="request-form" onSubmit={submit}>{meal&&<>{meals.data?.length&&<div className="admin-panel"><h3>Available meal options</h3>{meals.data.map(m=><p key={m.id}>{m.name}{m.price!=null?` Â· ${m.currency} ${m.price}`:''}{m.description?` â€” ${m.description}`:''}</p>)}</div>}<label className="field">Meal option<select name="dietaryPreference"><option value="">Please discuss with the resort</option>{meals.data?.map(m=><option key={m.id} value={m.name}>{m.name}</option>)}<option value="Vegetarian">Vegetarian</option><option value="Vegan">Vegan</option><option value="Other">Other preference</option></select></label><Field label="Allergies or dietary needs" name="allergies" as="textarea"/><Field label="Special requirements" name="specialNeeds" as="textarea"/><Field label="Expected arrival time" name="arrivalMealTime" type="time"/></>}<div className="form-row"><Field label="Your name" name="name" required autoComplete="name"/><Field label="Phone number" name="phone" type="tel" required={!meal} autoComplete="tel"/></div><Field label="Email address" name="email" type="email" required={meal&&!false}/>{!meal&&<Field label="How can we help?" name="message" as="textarea" required/>}{meal&&<label className="check-field"><input name="whatsappOptIn" type="checkbox"/><span>I consent to WhatsApp pre-arrival messages. Optional.</span></label>}<Button disabled={busy}>{busy?'Submittingâ€¦':meal?'Share meal preferences':'Send enquiry'} <ArrowRight size={16}/></Button>{error&&<ErrorState message={error}/ >}{message&&<p className="form-feedback" role="status">{message}</p>}</form>;}
-
-function PublicPage({path}:{path:string}){if(path==='/gallery')return <GalleryPage/>;if(path==='/about')return <AboutPage/>;if(path==='/rooms')return <RoomsPage/>;if(path==='/book')return <Shell><PageHero eyebrow="BOOKING REQUEST" title={<>Make room for<br/><em>the mountains.</em></>} body="Tell us your dates and preferences. The resort reviews every request before confirming a reservation."/><BookingForm/></Shell>;if(path==='/pricing')return <Shell><PageHero eyebrow="CLEAR BY SEASON" title={<>Know the rate<br/><em>before the road.</em></>} body="Prices are shown only when owner-configured tariffs cover your selected dates."/><TariffTable/></Shell>;if(path==='/weather')return <WeatherPage/>;if(path==='/attractions')return <ExplorePage/>;if(path==='/hospitality')return <Shell><PageHero eyebrow="THOUGHTFUL DETAILS" title={<>A little care,<br/><em>before you arrive.</em></>} body="Share dietary requirements and arrival preferences directly with the resort."/><section className="form-section section-pad"><div className="form-intro"><Eyebrow>MEAL PREFERENCES</Eyebrow><h2>Help us get the details right.</h2><p>Your notes will be stored for the resort team to review.</p></div><EnquiryForm meal/></section></Shell>;if(path==='/contact')return <Shell><PageHero eyebrow="SAY HELLO" title={<>We?re here<br/><em>to help you plan.</em></>} body="Send an enquiry to the resort team or use the verified contact details below."/><ContactPage/></Shell>;return <HomePage/>;}
-function AboutPage(){const {data,error,loading}=useResource<Row>('/resort');return <Shell><PageHero eyebrow="THE STORY" title={<>A little closer<br/>to <em>the mountains.</em></>} body={data?.contacts?.['resort.description']||data?.location||'About information has not yet been published by the resort.'}/><section className="interior-detail section-pad"><div className="interior-details-heading"><Eyebrow>FOREST SIDE</Eyebrow><h2>{data?.tagline||'Your Mountain Stay, Made Simpler.'}</h2></div><div className="detail-list"><article className="detail-item"><span className="detail-number">01</span><div className="detail-icon"><Leaf/></div><div><h3>Our location</h3><p>{data?.location||'Guptkashi, Rudraprayag, Uttarakhand, India'}</p>{loading&&<Loading/>}{error&&<ErrorState message={error}/>}</div></article></div></section></Shell>;}
-
-function WeatherPage(){const [refresh,setRefresh]=useState(0);const {data,error,loading}=useResource<Row>('/weather',refresh);const days:Row[]=data?.forecast||[];const hourly:Row[]=data?.hourly||[];const rainLabel=(value:unknown)=>typeof value==='number'?`${value}%`:'Not available';const timeLabel=(value:string|null|undefined)=>value?new Date(value).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kolkata'}):'Not available';const failureText=data?.providerStatus==='not_configured'?'Live weather is not configured on the hosting service yet.':data?.providerStatus==='invalid_key'?'The weather provider rejected its key. The resort operator can update it in Render.':data?.providerStatus==='rate_limited'?'The weather provider rate limit was reached. Showing cached conditions if available.':'Weather data could not be refreshed. Please try again shortly.';return <Shell><PageHero eyebrow="TRAVEL WELL" title={<>Mountain weather,<br/><em>before you travel.</em></>} body="Stay informed about provider-reported conditions and the 3-day forecast around Guptkashi. Mountain weather varies across elevation; this is not an emergency or road-safety advisory."/><figure className="weather-landscape"><LocalImage asset="mandakini-near-guptakashi" alt="Mandakini River flowing near Guptakashi"/><figcaption>Mandakini River near Guptakashi | destination photograph</figcaption></figure><section className="section-pad weather-page"><div className="weather-current-card"><div className="weather-current-heading"><div><Eyebrow>{data?.location||'GUPTKASHI, UTTARAKHAND'}</Eyebrow><h2>{data?.current?.condition||'Current conditions'}</h2><p>{data?.source||'Weather provider'}{data?.observedAt?` · Observed ${timeLabel(data.observedAt)}`:''}</p></div>{data?.current?.icon&&<img src={data.current.icon} alt={data.current.condition||'Weather condition'} width="80" height="80"/>}</div><div className="weather-temperature">{data?.current?.temperatureC!=null?`${Math.round(data.current.temperatureC)}°C`:'—'}<span>Feels like {data?.current?.feelsLikeC!=null?`${Math.round(data.current.feelsLikeC)}°C`:'—'}</span></div><div className="weather-current-stats"><span>Next rain chance <b>{rainLabel(days[0]?.rainProbabilityPct)}</b></span><span>Wind <b>{data?.current?.windKph!=null?`${data.current.windKph} km/h`:'Not available'}</b></span><span>Humidity <b>{data?.current?.humidityPct!=null?`${data.current.humidityPct}%`:'Not available'}</b></span><span>Visibility <b>{data?.current?.visibilityKm!=null?`${data.current.visibilityKm} km`:'Not available'}</b></span></div><p className="muted-note">{data?.lastUpdated?`${data.stale?'Showing cached data. ':'Last updated '}${new Date(data.lastUpdated).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'})}. `:''}Provider-reported weather can differ from conditions at the resort or along the route.</p>{data?.current?.sunrise&&data?.current?.sunset&&<p className="muted-note">Sunrise {timeLabel(data.current.sunrise)} · Sunset {timeLabel(data.current.sunset)}</p>}</div>{loading&&<Loading label="Fetching weather from the provider…"/>}{error&&<ErrorState message={error} retry={()=>setRefresh(value=>value+1)}/ >}{!error&&data&&!data.available&&<ErrorState message={failureText} retry={()=>setRefresh(value=>value+1)}/ >}{days.length>0&&<><section className="weather-forecast-section"><div className="weather-section-heading"><Eyebrow>LOOK AHEAD</Eyebrow><h2>3-day forecast</h2><p>Forecast values are model guidance, not guarantees.</p></div><div className="weather-forecast-grid">{days.map((day:Row)=><article className="weather-forecast-card" key={day.date}><p>{new Date(`${day.date}T12:00:00+05:30`).toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'short',timeZone:'Asia/Kolkata'})}</p>{day.icon&&<img src={day.icon} alt={day.condition||'Forecast condition'} width="56" height="56"/>}<h3>{day.condition||'Forecast'}</h3><p className="weather-day-temperatures">{day.minC!=null?`${Math.round(day.minC)}°`: '—'} <span>to</span> {day.maxC!=null?`${Math.round(day.maxC)}°`: '—'}</p><p>Average {day.avgC!=null?`${Math.round(day.avgC)}°C`:'not available'}</p><p>Rain chance {rainLabel(day.rainProbabilityPct)}</p>{day.sunrise&&<small>Sunrise {timeLabel(day.sunrise)}</small>}{day.sunset&&<small>Sunset {timeLabel(day.sunset)}</small>}</article>)}</div></section><section className="weather-rain-section"><div><Eyebrow>PRECIPITATION OUTLOOK</Eyebrow><h2>Rain chance by day</h2></div><div className="rain-chart" role="img" aria-label="Daily forecast rain probability bars">{days.map((day:Row)=><div className="rain-chart-column" key={day.date}><div className="rain-chart-track"><span style={{height:`${Math.max(0,Math.min(100,day.rainProbabilityPct??0))}%`}}/></div><b>{rainLabel(day.rainProbabilityPct)}</b><small>{day.date}</small></div>)}</div></section></>}{hourly.length>0&&<section className="weather-hourly-section"><div className="weather-section-heading"><Eyebrow>NEAR-TERM OUTLOOK</Eyebrow><h2>Next 24 hours</h2><p>OpenWeather provides forecast steps every three hours.</p></div><div className="weather-hourly-grid">{hourly.slice(0,8).map((hour:Row)=><article className="weather-hour-card" key={hour.time}><time>{timeLabel(hour.time)}</time>{hour.icon&&<img src={hour.icon} alt={hour.condition||'Forecast condition'} width="44" height="44"/>}<b>{hour.temperatureC!=null?`${Math.round(hour.temperatureC)}°C`:'—'}</b><span>{rainLabel(hour.rainProbabilityPct)} rain</span></article>)}</div></section>}<div className="weather-advisory"><Eyebrow>OFFICIAL TRAVEL ADVISORIES</Eyebrow><p>Check authoritative notices before departure. This website does not predict landslides, road closures or emergencies.</p><div className="advisory-links"><a href="https://mausam.imd.gov.in/responsive/pilgrimage_sector_nowcast.php" target="_blank" rel="noopener noreferrer">IMD Char Dham pilgrimage nowcast <ArrowUpRight/></a><a href="https://mausam.imd.gov.in/" target="_blank" rel="noopener noreferrer">India Meteorological Department <ArrowUpRight/></a><a href="https://rudraprayag.gov.in/" target="_blank" rel="noopener noreferrer">Rudraprayag district administration <ArrowUpRight/></a><WhatsAppLink className="text-link" message="Hello, I would like to ask about current travel and weather conditions around Guptkashi.">Ask the resort on WhatsApp</WhatsAppLink></div></div><p className="muted-note">Weather information is a travel aid only. Follow official local instructions and use your own judgement when travelling in mountain areas.</p></section></Shell>;}
-
-function GalleryPage(){const shots=[{folder:'rooms',asset:'uttarakhand-guest-room-demo',title:'Guest room concept',group:'Illustrative room photography'},{folder:'rooms',asset:'wooden-mountain-bedroom-demo',title:'Wooden bedroom concept',group:'Illustrative room photography'},{folder:'property',asset:'wooden-mountain-cabin',title:'Mountain cabin reference',group:'Illustrative architecture ? not Forest Side Resort'},{folder:'property',asset:'mountain-terrace',title:'Mountain terrace reference',group:'Illustrative architecture ? not Forest Side Resort'},{folder:'amenities',asset:'modern-bathroom',title:'Bathroom reference',group:'Illustrative amenity ? not resort facility'},{folder:'amenities',asset:'garden-seating',title:'Garden seating reference',group:'Illustrative amenity ? not resort facility'},{folder:'dining',asset:'indian-dining-room',title:'Dining room reference',group:'Illustrative dining ? Pune, India'},{folder:'dining',asset:'indian-vegetarian-thali',title:'Indian vegetarian thali',group:'Illustrative meal photograph'},{folder:'experiences',asset:'mountain-valley-bonfire',title:'Bonfire in a mountain valley',group:'Illustrative experience ? location not Guptkashi'},{asset:'mandakini-near-guptakashi',title:'Mandakini near Guptakashi',group:'Verified destination photography'}];return <Shell><PageHero eyebrow="PLACES AND VISUAL REFERENCES" title={<>A landscape shaped<br/>by <em>the mountains.</em></>} body="Destination photographs show their named locations. Stock photographs are clearly identified as illustrative and do not depict Forest Side Resort."/><section className="section-pad scenic-gallery" aria-label="Resort visual references and destinations">{shots.map(s=>{const destination=s.asset==='mandakini-near-guptakashi';return <figure key={s.asset}><img src={destination?`/assets/images/${s.asset}-desktop.webp`:`/assets/images/${s.folder}/${s.asset}.webp`} alt={s.title+ (destination?' near Guptakashi':' ? illustrative stock photograph')} loading="lazy"/><figcaption><strong>{s.title}</strong><span>{s.group}</span></figcaption></figure>})}</section><p className="media-owner-note">Illustrative photography ? actual property photographs pending. Owner-supplied property images and facility confirmations are still required.</p></Shell>; }
-function ExplorePage(){const a=useResource<Row[]>('/attractions'),c=useResource<Row[]>('/cafes');return <Shell><PageHero eyebrow="BEYOND THE DOOR" title={<>Take the scenic<br/><em>way around.</em></>} body="Nearby attractions, cafes and distances supplied by the resort. Map links open the listing location when available."/><section className="attractions-grid section-pad"><Eyebrow>ATTRACTIONS</Eyebrow>{a.loading?<Loading/>:a.error?<ErrorState message={a.error}/>:a.data?.length?<div className="attraction-cards">{a.data.map(row=><ListingCard key={row.id} row={row} icon={<Mountain/>}/>)}</div>:<Empty>No attractions have been published</Empty>}<Eyebrow>CAFES & RESTAURANTS</Eyebrow>{c.loading?<Loading/>:c.error?<ErrorState message={c.error}/>:c.data?.length?<div className="attraction-cards">{c.data.map(row=><ListingCard key={row.id} row={row} icon={<Utensils/>}/>)}</div>:<Empty>No cafes have been published</Empty>}</section></Shell>;}
-
-function ContactPage(){const {data,error,loading}=useResource<Row>('/contact');return <><section className="section-pad">{loading?<Loading/>:error?<ErrorState message={error}/>:<div className="detail-list"><p>{data?.location}</p>{data?.address&&<p>{data.address}</p>}{data?.phone&&<p><a href={`tel:${data.phone}`}>{data.phone}</a></p>}{data?.email&&<p><a href={`mailto:${data.email}`}>{data.email}</a></p>}<a className="text-link" href={safeExternalUrl(data?.mapUrl,'https://maps.google.com/?q=Guptkashi+Uttarakhand')} target="_blank" rel="noreferrer">Open map <ArrowUpRight/></a><WhatsAppLink className="text-link">WhatsApp the resort</WhatsAppLink></div>}</section><section className="form-section section-pad"><div className="form-intro"><Eyebrow>SEND A NOTE</Eyebrow><h2>What can we help with?</h2></div><EnquiryForm/></section></>;}
-
-function Login(){const [error,setError]=useState('');const [busy,setBusy]=useState(false);const navigate=useNavigate();async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError('');const f=new FormData(e.currentTarget);try{await api('/admin/auth/login',{method:'POST',body:JSON.stringify({email:f.get('email'),password:f.get('password')})});navigate('/admin');}catch(x){setError((x as Error).message);}finally{setBusy(false);}}return <div className="login-layout"><div className="login-aside"><Link className="brand brand-light" to="/"><span className="brand-mark"><Mountain/></span><span>FOREST SIDE<small>GUPTKASHI Â· UTTARAKHAND</small></span></Link><div><Eyebrow>STAFF ACCESS ONLY</Eyebrow><h1>A quieter way<br/>to <em>stay organised.</em></h1><p>Forest Side Resort administration</p></div><Link to="/" className="text-link light-link">â† Back to the website</Link></div><main className="login-main"><div className="login-form-wrap"><Eyebrow>WELCOME BACK</Eyebrow><h2>Sign in to your<br/><em>workspace.</em></h2><form className="request-form" onSubmit={submit}><Field label="Email address" name="email" type="email" required autoComplete="username"/><Field label="Password" name="password" type="password" required autoComplete="current-password"/><Button disabled={busy}>{busy?'Signing inâ€¦':'Sign in'} <ArrowRight/></Button>{error&&<ErrorState message={error}/>}</form></div></main></div>;}
-
-function AdminGate(){const {data,loading,error}=useResource<Row>('/admin/auth/session');if(loading)return <main className="admin-content"><Loading label="Checking administrator sessionâ€¦"/></main>;if(error||!data)return <LoginRedirect/>;return <AdminWorkspace user={data}/>;}
-function LoginRedirect(){const nav=useNavigate();useEffect(()=>{nav('/admin/login',{replace:true});},[nav]);return <Loading/>;}
-function AdminWorkspace({user}:{user:Row}){const location=useLocation();const [open,setOpen]=useState(false);const path=location.pathname;const page=path==='/admin'?'overview':path.split('/')[2]||'overview';const title:Record<string,string>={overview:'A clear view of the stay.',enquiries:'Enquiries',bookings:'Booking requests',guests:'Guest records',rooms:'Room inventory',preferences:'Guest preferences',pricing:'Tariff management',analytics:'Analytics & reports','local-listings':'Local listings',reviews:'Reviews','settings':'Website settings',notifications:'Notifications',imports:'Traveller imports',marketing:'Marketing sources',users:'Administrator accounts'};async function logout(){try{await api('/admin/auth/logout',{method:'POST'});}finally{window.location.assign('/admin/login');}}return <div className="admin-shell"><aside className={open?'admin-sidebar sidebar-open':'admin-sidebar'}><Link to="/" className="admin-brand"><Mountain/><span>FOREST SIDE<small>STAFF SPACE</small></span></Link><nav aria-label="Administration">{adminLinks.map(([label,to])=><NavLink end={to==='/admin'} to={to} key={to} className={({isActive})=>isActive?'admin-link active':'admin-link'} onClick={()=>setOpen(false)}><span className="admin-link-dot"/>{label}</NavLink>)}</nav><div className="sidebar-bottom"><Link to="/" className="admin-link">â†— <span>View website</span></Link><button className="admin-link" onClick={logout}>Sign out</button><span className="admin-owner">{user.email} Â· {user.role}</span></div></aside><div className="admin-main"><header className="admin-top"><button className="menu-toggle admin-menu-toggle" aria-label="Toggle dashboard menu" aria-expanded={open} onClick={()=>setOpen(!open)}><Menu/></button><span>Forest Side <i>/</i> {title[page]}</span><span className="admin-avatar">FS</span></header><main className="admin-content"><div className="admin-title-row"><div><Eyebrow>RESORT MANAGEMENT</Eyebrow><h1>{title[page]||'Resort management'}</h1></div><span className="admin-date">{user.email}</span></div><AdminPage type={page}/></main></div></div>;}
-
-function AdminPage({type}:{type:string}){if(type==='overview'||type==='analytics')return <AdminDashboard analytics={type==='analytics'}/>;if(type==='enquiries')return <AdminEnquiries/>;if(type==='bookings')return <AdminBookings/>;if(type==='guests')return <AdminGuests/>;if(type==='rooms')return <AdminRooms/>;if(type==='preferences')return <AdminPreferences/>;if(type==='local-listings')return <AdminLocalListings/>;if(type==='reviews')return <AdminReviews/>;if(type==='settings')return <AdminSettings/>;if(type==='notifications')return <AdminNotifications/>;if(type==='imports')return <AdminImports/>;if(type==='marketing')return <AdminMarketing/>;if(type==='users')return <AdminUsers/>;if(type==='pricing')return <AdminPricing/>;return <AdminDashboard analytics={false}/>;}
-function AdminDashboard({analytics}:{analytics:boolean}){const {data,error,loading}=useResource<Row>(analytics?'/admin/analytics':'/admin/dashboard');const labels:Record<string,string>={totalEnquiries:'Total enquiries',confirmedBookings:'Confirmed bookings',pendingBookings:'Pending bookings',directBookingSharePct:'Direct booking share',bookingConversionPct:'Booking conversion',averageBookingValue:'Average booking value',occupancyPct:'Occupancy rate',customerAcquisitionCost:'Customer acquisition cost',repeatBookingRatePct:'Repeat booking rate',averageEnquiryResponseMinutes:'Avg response time',monthlyRevenue:'Monthly paid revenue'};const [feed,setFeed]=useState<Row[]|null>(null);useEffect(()=>{api<Row[]>('/admin/bookings').then(setFeed).catch(()=>setFeed([]));},[]);const kpis=data?Object.entries(labels).map(([key,label])=>({key,label,value:data[key]})):[];return <>{error&&<ErrorState message={error}/ >}{loading?<Loading label="Loading verified dashboard dataâ€¦"/>:<><div className="stat-grid">{kpis.map(({key,label,value})=><article className="stat-card" key={key}><span>{label}</span><strong>{value==null?'â€”':key.endsWith('Pct')?`${value}%`:key==='monthlyRevenue'||key==='averageBookingValue'?`â‚¹${value}`:key==='averageEnquiryResponseMinutes'?`${value} min`:value}</strong><small>{value==null?data?.customerAcquisitionCostReason||'Not available from recorded data':`Database records Â· ${data?.month||'all time'}`}</small></article>)}</div>{analytics&&<section className="admin-panel"><div className="admin-panel-head"><div><Eyebrow>BOOKING SOURCES</Eyebrow><h2>Recorded channel distribution</h2></div></div>{data?.bookingSources?.length?data.bookingSources.map((s:Row)=><p key={s.source}>{s.source}: {s.bookings} bookings</p>):<Empty>No confirmed source records yet</Empty>}<div className="form-submit"><a className="button button-outline" href={`${API_URL}/admin/reports/bookings.csv`} target="_blank" rel="noreferrer">Export bookings CSV <ArrowUpRight/></a><a className="button button-outline" href={`${API_URL}/admin/reports/enquiries.csv`} target="_blank" rel="noreferrer">Export enquiries CSV <ArrowUpRight/></a></div></section>}<section className="admin-panel"><div className="admin-panel-head"><div><Eyebrow>RECENT ACTIVITY</Eyebrow><h2>Latest booking requests</h2></div><Link className="text-link" to="/admin/bookings">View all</Link></div>{feed?.length?feed.slice(0,8).map(b=><div className="detail-item" key={b.id}><span className="detail-number">{b.status}</span><div><strong>{b.reference}</strong><p>{b.guest?.fullName} Â· {String(b.checkIn).slice(0,10)} â†’ {String(b.checkOut).slice(0,10)}</p></div></div>):<Empty>No booking records yet</Empty>}</section></>}</>;}
-
-function useAdminList(path:string,query=''){const resource=useResource<Row[]>(`${path}${query?`?${query}`:''}`);return resource;}
-function AdminEnquiries(){const [status,setStatus]=useState('');const [search,setSearch]=useState('');const [page,setPage]=useState(0);const {data,error,loading}=useAdminList('/admin/enquiries',status?`status=${status}`:'');const rows=useMemo(()=>data?.filter(r=>`${r.reference} ${r.name} ${r.phone} ${r.message}`.toLowerCase().includes(search.toLowerCase()))||[],[data,search]);const shown=rows.slice(page*10,page*10+10);async function change(id:string,next:string){try{await api(`/admin/enquiries/${id}/status`,{method:'PUT',body:JSON.stringify({status:next})});window.location.reload();}catch(e){alert((e as Error).message);}}return <section className="admin-panel"><div className="form-row"><input aria-label="Search enquiries" placeholder="Search name, reference, phone" value={search} onChange={e=>{setSearch(e.target.value);setPage(0)}}/><select aria-label="Filter enquiry status" value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option>{['NEW','IN_PROGRESS','RESOLVED','CLOSED'].map(x=><option key={x}>{x}</option>)}</select></div>{loading?<Loading/>:error?<ErrorState message={error}/>:shown.length?<><div className="table-scroll"><table><thead><tr><th>Reference</th><th>Guest</th><th>Message</th><th>Received</th><th>Status</th></tr></thead><tbody>{shown.map(r=><tr key={r.id}><td>{r.reference}</td><td>{r.name}<br/>{r.phone}<br/>{r.email}</td><td>{r.message}</td><td>{new Date(r.createdAt).toLocaleDateString()}</td><td><select aria-label={`Status for ${r.reference}`} value={r.status} onChange={e=>void change(r.id,e.target.value)}>{['NEW','IN_PROGRESS','RESOLVED','CLOSED'].map(x=><option key={x}>{x}</option>)}</select></td></tr>)}</tbody></table></div><Pagination page={page} setPage={setPage} count={rows.length}/></>:<Empty>No enquiries match this view</Empty>}</section>;}
-function AdminBookings(){const [status,setStatus]=useState('');const [search,setSearch]=useState('');const [page,setPage]=useState(0);const [roomChoice,setRoomChoice]=useState<Record<string,string>>({});const [feedback,setFeedback]=useState('');const [actionError,setActionError]=useState('');const {data,error,loading}=useAdminList('/admin/bookings',status?`status=${status}`:'');const rooms=useAdminList('/admin/rooms');const rows=useMemo(()=>data?.filter(r=>`${r.reference} ${r.guest?.fullName} ${r.guest?.phone}`.toLowerCase().includes(search.toLowerCase()))||[],[data,search]);const shown=rows.slice(page*10,page*10+10);async function change(id:string,next:string){setFeedback('');setActionError('');if(next==='CONFIRMED'&&!roomChoice[id]){setActionError('Choose an active physical room before confirming this request.');return;}try{const result=await api<Row>(`/admin/bookings/${id}/status`,{method:'PUT',body:JSON.stringify({status:next,...(next==='CONFIRMED'?{roomId:roomChoice[id]}:{})})});setFeedback(`${result.reference} updated to ${result.status}.${result.notification?.sent?' Guest email sent.':result.notification?' Guest email not sent; review notification settings.':''}`);window.location.reload();}catch(e){setActionError((e as Error).message);}}return <section className="admin-panel"><div className="form-row"><input aria-label="Search bookings" placeholder="Search reference, guest or phone" value={search} onChange={e=>{setSearch(e.target.value);setPage(0)}}/><select aria-label="Filter booking status" value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option>{['REQUESTED','CONFIRMED','CANCELLED','COMPLETED'].map(x=><option key={x}>{x}</option>)}</select></div>{actionError&&<ErrorState message={actionError}/ >}{feedback&&<p role="status">{feedback}</p>}{loading?<Loading/>:error?<ErrorState message={error}/>:shown.length?<><div className="table-scroll"><table><thead><tr><th>Reference</th><th>Guest</th><th>Stay</th><th>Room assignment</th><th>Guests</th><th>Status action</th></tr></thead><tbody>{shown.map(r=><tr key={r.id}><td>{r.reference}<br/><small>{r.source}</small></td><td>{r.guest?.fullName}<br/>{r.guest?.phone}</td><td>{String(r.checkIn).slice(0,10)} â†’ {String(r.checkOut).slice(0,10)}</td><td>{r.room?.roomNumber||r.roomType?.name||'Unassigned'}{r.status==='REQUESTED'&&<select aria-label={`Room for ${r.reference}`} value={roomChoice[r.id]||''} onChange={e=>setRoomChoice(x=>({...x,[r.id]:e.target.value}))}><option value="">Assign active room</option>{rooms.data?.filter(room=>room.isActive&&(!r.roomTypeId||room.roomTypeId===r.roomTypeId)).map(room=><option key={room.id} value={room.id}>{room.roomNumber} Â· {room.roomType?.name}</option>)}</select>}</td><td>{r.guestCount}</td><td>{r.status==='REQUESTED'?<div className="form-submit"><button className="button button-primary" onClick={()=>void change(r.id,'CONFIRMED')}>Confirm</button><button className="button button-outline" onClick={()=>void change(r.id,'CANCELLED')}>Decline</button></div>:r.status==='CONFIRMED'?<div className="form-submit"><button className="button button-outline" onClick={()=>void change(r.id,'COMPLETED')}>Complete</button><button className="button button-outline" onClick={()=>void change(r.id,'CANCELLED')}>Cancel</button></div>:r.status}</td></tr>)}</tbody></table></div><Pagination page={page} setPage={setPage} count={rows.length}/></>:<Empty>No bookings match this view</Empty>}</section>;}
-function Pagination({page,setPage,count}:{page:number;setPage:(p:number)=>void;count:number}){const pages=Math.ceil(count/10);return <div className="form-submit"><span>{count} records Â· page {pages?page+1:0} of {pages}</span><button className="button button-outline" disabled={page<=0} onClick={()=>setPage(page-1)}>Previous</button><button className="button button-outline" disabled={page+1>=pages} onClick={()=>setPage(page+1)}>Next</button></div>;}
-function AdminGuests(){const [search,setSearch]=useState('');const [selected,setSelected]=useState<Row|null>(null);const {data,error,loading}=useAdminList('/admin/guests',search?`search=${encodeURIComponent(search)}`:'');return <section className="admin-panel"><input aria-label="Search guests" placeholder="Search by name, phone or email" value={search} onChange={e=>setSearch(e.target.value)}/>{loading?<Loading/>:error?<ErrorState message={error}/>:data?.length?<div className="table-scroll"><table><thead><tr><th>Guest</th><th>Contact</th><th>Bookings</th><th>Enquiries</th><th>Record</th></tr></thead><tbody>{data.map(g=><tr key={g.id}><td>{g.fullName||'Guest'}</td><td>{g.phone}<br/>{g.email}</td><td>{g._count?.bookings||0}</td><td>{g._count?.enquiries||0}</td><td><button className="text-link" onClick={async()=>setSelected(await api<Row>(`/admin/guests/${g.id}`))}>View details</button></td></tr>)}</tbody></table></div>:<Empty>No guest records match your search</Empty>}{selected&&<div className="admin-panel" role="dialog" aria-modal="true"><button className="text-link" onClick={()=>setSelected(null)}>Close</button><h2>{selected.fullName}</h2><p>{selected.phone} Â· {selected.email}</p><h3>Bookings</h3>{selected.bookings?.map((b:Row)=><p key={b.id}>{b.reference} Â· {b.status} Â· {String(b.checkIn).slice(0,10)}â€“{String(b.checkOut).slice(0,10)}</p>)}<h3>Preferences</h3><p>{selected.preferences?.dietaryPreference||'No meal preference on file'}</p></div>}</section>;}
-
-function AdminRooms(){const rooms=useAdminList('/admin/rooms');const types=useAdminList('/rooms');const [error,setError]=useState('');const [busy,setBusy]=useState(false);async function addRoom(e:FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError('');const f=new FormData(e.currentTarget);try{await api('/admin/rooms',{method:'POST',body:JSON.stringify({roomNumber:f.get('roomNumber'),roomTypeId:f.get('roomTypeId'),isActive:true})});window.location.reload();}catch(x){setError((x as Error).message);}finally{setBusy(false);}}async function addType(e:FormEvent<HTMLFormElement>){e.preventDefault();setError('');const f=new FormData(e.currentTarget);const name=String(f.get('name'));try{await api('/admin/room-types',{method:'POST',body:JSON.stringify({name,slug:name.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,''),description:f.get('description')||null,maxOccupancy:Number(f.get('maxOccupancy')),amenities:String(f.get('amenities')||'').split(',').map(x=>x.trim()).filter(Boolean),isActive:true})});window.location.reload();}catch(x){setError((x as Error).message);}}return <><section className="admin-panel"><h2>Add a room category</h2><form className="request-form" onSubmit={addType}><div className="form-row"><Field label="Category name" name="name" required/><Field label="Maximum guests" name="maxOccupancy" type="number" min="1" max="30" required/></div><Field label="Description" name="description" as="textarea"/><Field label="Amenities (comma separated)" name="amenities"/><Button>Create category</Button></form></section><section className="admin-panel"><h2>Add physical room inventory</h2><form className="request-form" onSubmit={addRoom}><div className="form-row"><Field label="Room number" name="roomNumber" required/><label className="field">Room category<select required name="roomTypeId"><option value="">Select category</option>{types.data?.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label></div><Button disabled={busy}>{busy?'Addingâ€¦':'Add room'}</Button>{error&&<ErrorState message={error}/>}</form><p className="muted-note">No occupancy or availability is inferred before physical inventory is recorded.</p></section><section className="admin-panel"><h2>Inventory</h2>{rooms.loading?<Loading/>:rooms.error?<ErrorState message={rooms.error}/>:rooms.data?.length?<div className="table-scroll"><table><thead><tr><th>Room</th><th>Category</th><th>Capacity</th><th>Active</th></tr></thead><tbody>{rooms.data.map(r=><tr key={r.id}><td>{r.roomNumber}</td><td>{r.roomType?.name}</td><td>{r.roomType?.maxOccupancy}</td><td>{r.isActive?'Yes':'No'}</td></tr>)}</tbody></table></div>:<Empty>No room inventory configured</Empty>}</section></>;}
-function AdminPreferences(){const {data,error,loading}=useAdminList('/admin/preferences');const [feedback,setFeedback]=useState('');async function update(id:string,optIn:boolean){try{await api(`/admin/preferences/${id}`,{method:'PATCH',body:JSON.stringify({whatsappOptIn:optIn})});setFeedback('Guest consent setting updated.');window.location.reload();}catch(e){setFeedback((e as Error).message);}}async function send(p:Row){try{const result=await api<Row>('/admin/notifications/whatsapp',{method:'POST',body:JSON.stringify({guestId:p.guestId,template:'prearrival',parameters:[]})});setFeedback(result.sent?'Pre-arrival WhatsApp template sent.':`Not sent: ${result.reason||'provider unavailable'}`);}catch(e){setFeedback((e as Error).message);}}return <section className="admin-panel"><p className="muted-note">WhatsApp notifications are sent only when the guest has explicitly opted in. Sending requires an approved template configured by the operator.</p>{feedback&&<p role="status">{feedback}</p>}{loading?<Loading/>:error?<ErrorState message={error}/>:data?.length?<div className="table-scroll"><table><thead><tr><th>Guest</th><th>Contact</th><th>Dietary preference</th><th>Allergies / needs</th><th>WhatsApp consent</th></tr></thead><tbody>{data.map(p=><tr key={p.id}><td>{p.guest?.fullName||'Guest'}</td><td>{p.guest?.phone}<br/>{p.guest?.email}</td><td>{p.dietaryPreference||'â€”'}</td><td>{[p.allergies,p.specialNeeds].filter(Boolean).join(' Â· ')||'â€”'}</td><td>{p.whatsappOptIn?'Opted in':'Not opted in'}{p.whatsappOptIn&&<><button className="text-link" onClick={()=>void send(p)}>Send pre-arrival</button><button className="text-link" onClick={()=>void update(p.id,false)}>Revoke consent</button></>}</td></tr>)}</tbody></table></div>:<Empty>No guest preferences have been submitted</Empty>}</section>;}
-
-function AdminReviews(){const {data,error,loading}=useAdminList('/admin/reviews');const [feedback,setFeedback]=useState('');async function moderate(id:string,status:string){try{await api(`/admin/reviews/${id}/status`,{method:'PUT',body:JSON.stringify({status})});setFeedback(`Review marked ${status.toLowerCase()}.`);window.location.reload();}catch(e){setFeedback((e as Error).message);}}return <section className="admin-panel">{feedback&&<p role="status">{feedback}</p>}{loading?<Loading/>:error?<ErrorState message={error}/>:data?.length?<div className="table-scroll"><table><thead><tr><th>Guest</th><th>Rating</th><th>Review</th><th>Stay date</th><th>Moderation</th></tr></thead><tbody>{data.map(r=><tr key={r.id}><td>{r.guestName||'Guest'}</td><td>{r.rating}/5</td><td>{r.body}</td><td>{r.stayDate?String(r.stayDate).slice(0,10):'â€”'}</td><td>{r.status}<div className="form-submit"><button className="button button-primary" onClick={()=>void moderate(r.id,'VERIFIED')}>Verify & publish</button><button className="button button-outline" onClick={()=>void moderate(r.id,'REJECTED')}>Reject</button></div></td></tr>)}</tbody></table></div>:<Empty>No review submissions</Empty>}</section>;}
-
-function AdminSettings(){const {data,error,loading}=useAdminList('/admin/settings');const [feedback,setFeedback]=useState('');const [saving,setSaving]=useState(false);const keys=[['resort.description','Resort description'],['resort.tagline','Tagline'],['contact.phone','Phone'],['contact.email','Email'],['contact.address','Address'],['contact.mapUrl','Map URL'],['resort.whatsappNumber','WhatsApp number']];const values=Object.fromEntries((data||[]).map(x=>[x.key,typeof x.value==='string'?x.value:JSON.stringify(x.value)]));async function save(e:FormEvent<HTMLFormElement>){e.preventDefault();setSaving(true);setFeedback('');const f=new FormData(e.currentTarget);try{await api('/admin/settings',{method:'PUT',body:JSON.stringify({settings:keys.map(([key])=>({key,value:String(f.get(key)||''),isPublic:true}))})});setFeedback('Website settings saved.');window.location.reload();}catch(x){setFeedback((x as Error).message);}finally{setSaving(false);}}return <section className="admin-panel"><p className="muted-note">These values appear on public pages. Only publish contact information approved by the resort owner.</p>{loading?<Loading/>:error?<ErrorState message={error}/>:<form className="request-form" onSubmit={save}>{keys.map(([key,label])=><Field key={key} label={label} name={key} defaultValue={values[key]||''} as={key==='resort.description'?'textarea':'input'} type={key==='contact.email'?'email':key==='contact.mapUrl'?'url':'text'}/>)}<Button disabled={saving}>{saving?'Savingâ€¦':'Save public settings'}</Button>{feedback&&<p role="status">{feedback}</p>}</form>}</section>;}
-function AdminLocalListings(){const attractions=useAdminList('/admin/attractions'),cafes=useAdminList('/admin/cafes');const [error,setError]=useState('');async function create(e:FormEvent<HTMLFormElement>,kind:'attraction'|'cafe'){e.preventDefault();setError('');const f=new FormData(e.currentTarget);const body=kind==='attraction'?{name:f.get('name'),description:f.get('description')||null,distanceKm:f.get('distanceKm')?Number(f.get('distanceKm')):null,mapsUrl:f.get('mapsUrl')||null,address:f.get('address')||null,isPublished:f.get('isPublished')==='on'}:{name:f.get('name'),description:f.get('description')||null,distanceKm:f.get('distanceKm')?Number(f.get('distanceKm')):null,mapsUrl:f.get('mapsUrl')||null,address:f.get('address')||null,openingHours:f.get('openingHours')||null,isPublished:f.get('isPublished')==='on'};try{await api(`/admin/${kind==='attraction'?'attractions':'cafes'}`,{method:'POST',body:JSON.stringify(body)});window.location.reload();}catch(x){setError((x as Error).message);}}return <><section className="admin-panel"><h2>Add attraction or cafe</h2><form className="request-form" onSubmit={e=>{const kind=String(new FormData(e.currentTarget).get('kind'));void create(e,kind==='cafe'?'cafe':'attraction')}}><label className="field">Listing type<select name="kind"><option value="attraction">Attraction</option><option value="cafe">Cafe / restaurant</option></select></label><Field label="Name" name="name" required/><Field label="Description" name="description" as="textarea"/><div className="form-row"><Field label="Distance (km)" name="distanceKm" type="number" min="0" step="0.1"/><Field label="Address" name="address"/></div><Field label="Google Maps URL" name="mapsUrl" type="url"/><Field label="Opening hours (cafes)" name="openingHours"/><label className="check-field"><input type="checkbox" name="isPublished"/><span>Publish on public website</span></label><Button>Save listing</Button></form>{error&&<ErrorState message={error}/>}</section><section className="admin-panel"><h2>Attractions</h2>{attractions.data?.map(x=><p key={x.id}>{x.name} Â· {x.isPublished?'Published':'Draft'}</p>)}{attractions.loading&&<Loading/>}{!attractions.loading&&!attractions.data?.length&&<Empty>No attractions entered</Empty>}</section><section className="admin-panel"><h2>Cafes & restaurants</h2>{cafes.data?.map(x=><p key={x.id}>{x.name} Â· {x.isPublished?'Published':'Draft'}</p>)}{cafes.loading&&<Loading/>}{!cafes.loading&&!cafes.data?.length&&<Empty>No cafes entered</Empty>}</section></>;}
-
-function AdminNotifications(){const {data,error,loading}=useAdminList('/admin/notifications');return <section className="admin-panel"><p className="muted-note">Delivery log destinations are masked. Provider setup is managed through server environment variables.</p>{loading?<Loading/>:error?<ErrorState message={error}/>:data?.length?<div className="table-scroll"><table><thead><tr><th>Created</th><th>Channel</th><th>Type</th><th>Destination</th><th>Status</th><th>Provider result</th></tr></thead><tbody>{data.map(n=><tr key={n.id}><td>{new Date(n.createdAt).toLocaleString()}</td><td>{n.channel}</td><td>{n.messageType}</td><td>{n.recipientMasked||'â€”'}</td><td>{n.status}</td><td>{n.failureCode||n.providerMessageId||'â€”'}</td></tr>)}</tbody></table></div>:<Empty>No notification attempts recorded</Empty>}</section>;}
-
-function AdminImports(){const [file,setFile]=useState<File|null>(null);const [preview,setPreview]=useState<Row|null>(null);const [result,setResult]=useState<Row|null>(null);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [includePersonal,setIncludePersonal]=useState(false);const [ownerAuthorized,setOwnerAuthorized]=useState(false);const batches=useAdminList('/admin/imports');async function upload(previewOnly:boolean){if(!file){setError('Choose an XLSX workbook first.');return;}setBusy(true);setError('');const form=new FormData();form.set('file',file);if(!previewOnly&&includePersonal){form.set('includePersonalData','true');form.set('ownerAuthorized',String(ownerAuthorized));}try{const endpoint=previewOnly?'/admin/imports/traveller-register/preview':'/admin/imports/traveller-register';const response=await api<Row>(endpoint,{method:'POST',body:form});if(previewOnly)setPreview(response);else{setResult(response);setPreview(null);}}catch(x){setError((x as Error).message);}finally{setBusy(false);}}return <><section className="admin-panel"><h2>Preview traveller register</h2><p className="muted-note">Only upload a register for an authorized operational purpose. Preview excludes names, phone numbers, addresses and identity data; identification details are never imported.</p><label className="field">Excel workbook (.xlsx)<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={e=>{setFile(e.target.files?.[0]||null);setPreview(null);setResult(null)}}/></label><div className="form-submit"><button className="button button-outline" disabled={busy||!file} onClick={()=>void upload(true)}>Preview and validate</button>{preview&&<button className="button button-primary" disabled={busy} onClick={()=>void upload(false)}>Import operational data</button>}</div><label className="check-field"><input type="checkbox" checked={includePersonal} onChange={e=>setIncludePersonal(e.target.checked)}/><span>Include name and phone in guest records (off by default)</span></label>{includePersonal&&<label className="check-field"><input type="checkbox" checked={ownerAuthorized} onChange={e=>setOwnerAuthorized(e.target.checked)}/><span>I have owner authorization for this contact data. Import requires SUPER_ADMIN access.</span></label>}{busy&&<Loading label="Processing workbook securelyâ€¦"/>}{error&&<ErrorState message={error}/>}</section>{preview&&<section className="admin-panel" aria-live="polite"><h2>Import preview</h2><p>{preview.rowsRead} rows scanned Â· {preview.validRows} valid Â· {preview.duplicateRows} duplicates Â· {preview.invalidRows} invalid</p><p>Personal values detected: {preview.rows?.filter((r:Row)=>r.personalDataDetected).length||0} row(s); preview does not reveal or store them.</p>{preview.errors?.length>0&&<div><h3>Validation issues</h3>{preview.errors.map((x:Row,i:number)=><p key={`${x.rowNumber}-${i}`}>Row {x.rowNumber}: {x.field} Â· {x.code}</p>)}</div>}<div className="table-scroll"><table><thead><tr><th>Source row</th><th>Travellers</th><th>Arrival</th><th>Departure</th><th>From / to</th><th>Duplicate</th></tr></thead><tbody>{preview.rows?.map((r:Row)=><tr key={r.rowNumber}><td>{r.rowNumber}</td><td>{r.travellerCount??'â€”'}</td><td>{r.arrivalDate??'â€”'}</td><td>{r.departureDate??'â€”'}</td><td>{r.travelFrom||'â€”'} â†’ {r.travelTo||'â€”'}</td><td>{r.duplicateOfRow??'No'}</td></tr>)}</tbody></table></div></section>}{result&&<div className="admin-note" role="status">Import completed: {result.rowsImported} imported Â· {result.rowsSkipped} duplicates skipped Â· {result.rowsFailed} invalid rows.</div>}<section className="admin-panel"><h2>Recent import batches</h2>{batches.loading?<Loading/>:batches.error?<ErrorState message={batches.error}/>:batches.data?.length?batches.data.map(b=><div className="detail-item" key={b.id}><strong>{b.status}</strong><span>{b.rowsImported} imported Â· {b.rowsFailed} invalid Â· {new Date(b.createdAt).toLocaleString()}</span>{b.status!=='REVERTED'&&<button className="text-link" onClick={async()=>{try{await api(`/admin/imports/${b.id}/revert`,{method:'POST'});window.location.reload()}catch(x){setError((x as Error).message)}}}>Revert batch</button>}</div>):<Empty>No import batches</Empty>}</section></>;}
-
-function AdminMarketing(){const {data,error,loading}=useAdminList('/admin/marketing-sources');const [feedback,setFeedback]=useState('');async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();const f=new FormData(e.currentTarget);const name=String(f.get('name'));try{await api('/admin/marketing-sources',{method:'POST',body:JSON.stringify({name,slug:name.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,''),isActive:true})});setFeedback('Marketing source added.');window.location.reload();}catch(x){setFeedback((x as Error).message);}}return <><section className="admin-panel"><h2>Add marketing source</h2><form className="request-form" onSubmit={submit}><Field label="Source name" name="name" required/><Button>Add source</Button>{feedback&&<p role="status">{feedback}</p>}</form></section><section className="admin-panel"><h2>Configured sources</h2>{loading?<Loading/>:error?<ErrorState message={error}/>:data?.length?data.map(x=><p key={x.id}>{x.name} Â· {x.isActive?'Active':'Inactive'}</p>):<Empty>No marketing sources configured</Empty>}</section></>;}
-
-function AdminUsers(){const {data,error,loading}=useAdminList('/admin/admins');const [feedback,setFeedback]=useState('');async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();const f=new FormData(e.currentTarget);try{await api('/admin/admins',{method:'POST',body:JSON.stringify({email:f.get('email'),password:f.get('password'),role:f.get('role')})});setFeedback('Administrator account created.');window.location.reload();}catch(x){setFeedback((x as Error).message);}}return <><section className="admin-panel"><h2>Create staff account</h2><p className="muted-note">Restricted to SUPER_ADMIN. Use a unique password of at least 12 characters and deliver it through an approved secure channel.</p><form className="request-form" onSubmit={submit}><Field label="Email" name="email" type="email" required/><Field label="Temporary password (12+ characters)" name="password" type="password" minLength="12" required/><label className="field">Role<select name="role"><option>STAFF</option><option>MANAGER</option><option>SUPER_ADMIN</option></select></label><Button>Create account</Button>{feedback&&<p role="status">{feedback}</p>}</form></section><section className="admin-panel"><h2>Administrator accounts</h2>{loading?<Loading/>:error?<ErrorState message={error}/>:data?.length?data.map(x=><p key={x.id}>{x.email} Â· {x.role} Â· {x.isActive?'Active':'Disabled'}</p>):<Empty>No administrator records</Empty>}</section></>;}
-
-function HistoricalRateForm({roomTypes}:{roomTypes:Row[]}){const [error,setError]=useState('');async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();setError('');const f=new FormData(e.currentTarget);try{await api('/admin/pricing/history',{method:'POST',body:JSON.stringify({name:f.get('name'),season:f.get('season'),roomTypeId:f.get('roomTypeId')||null,dayType:f.get('dayType'),amount:Number(f.get('amount')),currency:'INR',effectiveFrom:f.get('effectiveFrom'),effectiveTo:f.get('effectiveTo')||null,isPublished:f.get('isPublished')==='on'})});window.location.reload();}catch(x){setError((x as Error).message);}}return <section className="admin-panel"><h2>Add historical tariff</h2><form className="request-form" onSubmit={submit}><div className="form-row"><Field label="Tariff name" name="name" required/><Field label="Season" name="season" required/><Field label="Amount (INR)" name="amount" type="number" min="0" step="0.01" required/></div><div className="form-row"><label className="field">Room category<select name="roomTypeId"><option value="">All categories</option>{roomTypes.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label><label className="field">Day type<select name="dayType"><option>ANY</option><option>WEEKDAY</option><option>WEEKEND</option></select></label><Field label="Effective from" name="effectiveFrom" type="date" required/><Field label="Effective to" name="effectiveTo" type="date"/></div><label className="check-field"><input type="checkbox" name="isPublished"/><span>Publish history on public price page</span></label><Button>Save historical rate</Button>{error&&<ErrorState message={error}/>}</form></section>;}
-
-function AdminPricing(){const rates=useAdminList('/admin/pricing/seasonal'),history=useAdminList('/admin/pricing/history'),roomTypes=useAdminList('/rooms');const [message,setMessage]=useState('');const [error,setError]=useState('');const [busy,setBusy]=useState(false);async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError('');setMessage('');const f=new FormData(e.currentTarget);try{await api('/admin/pricing/seasonal',{method:'POST',body:JSON.stringify({name:f.get('name'),season:f.get('season'),roomTypeId:f.get('roomTypeId')||null,dayType:f.get('dayType'),amount:Number(f.get('amount')),currency:'INR',validFrom:f.get('validFrom'),validTo:f.get('validTo'),isPublished:f.get('isPublished')==='on',isActive:true,extraCharges:[]})});setMessage('Tariff saved.');e.currentTarget.reset();window.location.reload();}catch(x){setError((x as Error).message);}finally{setBusy(false);}}return <><section className="admin-panel"><h2>Add owner-approved seasonal tariff</h2><form className="request-form" onSubmit={submit}><div className="form-row"><Field label="Tariff name" name="name" required/><Field label="Season" name="season" required/><label className="field">Room category<select name="roomTypeId"><option value="">All categories</option>{roomTypes.data?.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label></div><div className="form-row"><label className="field">Day type<select name="dayType"><option>ANY</option><option>WEEKDAY</option><option>WEEKEND</option></select></label><Field label="Amount (INR)" name="amount" type="number" min="0" step="0.01" required/><Field label="Effective from" name="validFrom" type="date" required/><Field label="Effective to" name="validTo" type="date" required/></div><label className="check-field"><input type="checkbox" name="isPublished"/><span>Publish on the public website</span></label><Button disabled={busy}>{busy?'Savingâ€¦':'Save tariff'}</Button>{message&&<p role="status">{message}</p>}{error&&<ErrorState message={error}/>}</form></section><section className="admin-panel"><h2>Current and scheduled tariffs</h2>{rates.loading?<Loading/>:rates.error?<ErrorState message={rates.error}/>:rates.data?.length?<div className="table-scroll"><table><thead><tr><th>Name</th><th>Room type</th><th>Season / day</th><th>Amount</th><th>Dates</th><th>Published</th></tr></thead><tbody>{rates.data.map(r=><tr key={r.id}><td>{r.name}</td><td>{r.roomType?.name||'All'}</td><td>{r.season} / {r.dayType}</td><td>{r.currency} {r.amount}</td><td>{String(r.validFrom).slice(0,10)}â€“{String(r.validTo).slice(0,10)}</td><td>{r.isPublished?'Yes':'No'}</td></tr>)}</tbody></table></div>:<Empty>No tariff records yet</Empty>}</section><section className="admin-panel"><h2>Historical tariffs</h2>{history.data?.length?history.data.map(r=><p key={r.id}>{r.name} Â· {r.currency} {r.amount} Â· {String(r.effectiveFrom).slice(0,10)}â€“{r.effectiveTo?String(r.effectiveTo).slice(0,10):'current'}</p>):<Empty>No historical rate records</Empty>}</section><HistoricalRateForm roomTypes={roomTypes.data||[]}/></>;}
-
-export default function IntegratedApp(){return <><Seo/><Routes><Route path="/" element={<Home/>}/>{['/about','/rooms','/book','/weather','/pricing','/attractions','/hospitality','/gallery','/contact'].map(path=><Route key={path} path={path} element={<PublicPage path={path}/>}/>)}<Route path="/booking" element={<PublicPage path="/book"/>}/><Route path="/admin/login" element={<Login/>}/><Route path="/admin/*" element={<AdminGate/>}/><Route path="*" element={<Home/>}/></Routes></>;}

@@ -68,6 +68,21 @@ describe('booking request form handling', () => {
     })).toContain('resort team has been notified');
   });
 
+  it('does not claim notification delivery when the API omits delivery statuses', () => {
+    expect(notificationDeliveryMessage({
+      reference: 'FSR-20270104-ABCD1234',
+      status: 'REQUESTED',
+    })).toContain('status is not available');
+  });
+
+  it('describes a delivered guest update accurately', () => {
+    expect(notificationDeliveryMessage({
+      ...bookingResult,
+      ownerNotification: { sent: false },
+      emailNotification: { sent: true },
+    })).toContain('An automatic update has been sent to you');
+  });
+
   it('sets the check-out minimum to the day after check-in', () => {
     expect(nextDate('2027-01-04')).toBe('2027-01-05');
     expect(nextDate('')).toBe('');
