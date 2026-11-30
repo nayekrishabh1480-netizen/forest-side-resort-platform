@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { type RequestHandler } from 'express';
@@ -19,18 +22,50 @@ export type AppDependencies = {
   notifications?: ReturnType<typeof createNotificationService>;
 };
 
+function resolveStaticDistDir(): string | null {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    resolve(process.cwd(), 'dist'),
+    resolve(process.cwd(), '../../dist'),
+    resolve(here, '../../../dist'),
+    resolve(here, '../../../../dist'),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(resolve(candidate, 'index.html'))) return candidate;
+  }
+  return null;
+}
+
 export function createApp(dependencies: AppDependencies) {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-  app.use(cors({
-    credentials: true,
-    origin(origin, callback) {
-      if (!origin || config.appOrigins.includes(origin)) callback(null, true);
-      else callback(new Error('CORS_ORIGIN_DENIED'));
-    },
-  }));
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+          fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+          imgSrc: ["'self'", 'data:', 'https://openweathermap.org'],
+          connectSrc: ["'self'", ...config.appOrigins],
+        },
+      },
+    }),
+  );
+  app.use((req, res, next) => {
+    const host = req.get('host');
+    const selfOrigin = host ? `${req.protocol}://${host}` : undefined;
+    cors({
+      credentials: true,
+      origin(origin, callback) {
+        if (!origin || origin === selfOrigin || config.appOrigins.includes(origin)) callback(null, true);
+        else callback(new Error('CORS_ORIGIN_DENIED'));
+      },
+    })(req, res, next);
+  });
   app.use(express.json({ limit: '50kb', strict: true }));
   app.use(cookieParser());
   app.use(((req, res, next) => {
@@ -68,6 +103,15 @@ export function createApp(dependencies: AppDependencies) {
   app.use('/api/v1/admin/auth/login', sensitiveLimiter);
   app.use('/api/v1/admin/auth', authRouter(dependencies.prisma));
   app.use('/api/v1/admin', adminRouter(services));
+
+  const distDir = config.NODE_ENV !== 'test' ? resolveStaticDistDir() : null;
+  if (distDir) {
+    app.use(express.static(distDir, { index: false }));
+    app.get(/^(?!\/api(?:\/|$)|\/health$).*/, (_req, res) => {
+      res.sendFile(resolve(distDir, 'index.html'));
+    });
+  }
+
   app.use(notFoundHandler);
   app.use(errorHandler);
   return app;

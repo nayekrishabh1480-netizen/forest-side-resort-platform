@@ -11,7 +11,7 @@
     "test:staging": "node scripts/test-staging-workflows.mjs",
     "preview": "vite preview",
     "dev:api": "npm run dev -w @forest-side/api",
-    "build:api": "npm run build -w @forest-side/api",
+    "build:api": "npm run build -w @forest-side/api && node scripts/build-same-origin-web.mjs",
     "test:api": "npm run test -w @forest-side/api",
     "prisma:generate": "npm run prisma:generate -w @forest-side/api",
     "prisma:validate": "npm run prisma:validate -w @forest-side/api",

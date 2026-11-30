@@ -10,7 +10,11 @@ export function requireAdmin(prisma: PrismaClient): RequestHandler {
   return asyncRoute(async (req, _res, next) => {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
       const origin = req.get('origin');
-      if (origin && !config.appOrigins.includes(origin)) throw new ApiError(403, 'CORS_ORIGIN_DENIED');
+      const host = req.get('host');
+      const selfOrigin = host ? `${req.protocol}://${host}` : undefined;
+      if (origin && origin !== selfOrigin && !config.appOrigins.includes(origin)) {
+        throw new ApiError(403, 'CORS_ORIGIN_DENIED');
+      }
     }
     const token = req.cookies?.[SESSION_COOKIE];
     if (typeof token !== 'string' || token.length < 40) throw new ApiError(401, 'AUTHENTICATION_REQUIRED');

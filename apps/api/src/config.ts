@@ -44,9 +44,18 @@ if (result.data.NODE_ENV === 'production' && !process.env.DATABASE_URL?.trim()) 
   throw new Error('DATABASE_URL is required in production');
 }
 
+const extraOrigins = process.env.RENDER_EXTERNAL_URL
+  ? [process.env.RENDER_EXTERNAL_URL.trim().replace(/\/+$/, '')]
+  : [];
+
 export const config = {
   ...result.data,
-  appOrigins: result.data.APP_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean),
+  appOrigins: Array.from(
+    new Set([
+      ...result.data.APP_ORIGINS.split(',').map((origin) => origin.trim().replace(/\/+$/, '')).filter(Boolean),
+      ...extraOrigins,
+    ]),
+  ),
   isProduction: result.data.NODE_ENV === 'production',
   hasSmtp: Boolean(result.data.SMTP_HOST && result.data.EMAIL_FROM),
   hasWhatsApp: Boolean(result.data.WHATSAPP_ACCESS_TOKEN && result.data.WHATSAPP_PHONE_NUMBER_ID),
