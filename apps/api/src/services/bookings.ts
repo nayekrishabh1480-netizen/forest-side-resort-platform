@@ -23,7 +23,7 @@ export function validateStayDates(checkInText: string, checkOutText: string, all
 
 export async function assertRoomAvailable(db: Db, roomId: string, checkIn: Date, checkOut: Date, skipBookingId?: string, guestCount?: number) {
   // Serialize confirmations for one physical room; the SQL exclusion constraint is the final safety net.
-  await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${roomId}, 0))`;
+  await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${roomId}, 0))::text`;
   const room = await db.room.findUnique({ where: { id: roomId }, include: { roomType: true } });
   if (!room?.isActive || !room.roomType.isActive) throw new ApiError(409, 'ROOM_UNAVAILABLE', 'Selected room is not active');
   if (guestCount !== undefined && guestCount > room.roomType.maxOccupancy) throw new ApiError(400, 'GUEST_COUNT_EXCEEDS_CAPACITY');
