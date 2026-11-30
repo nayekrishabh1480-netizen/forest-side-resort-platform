@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "test:web": "vitest run src/api.test.ts src/utils/whatsapp.test.ts src/utils/booking.test.ts",
+    "test:web": "vitest run src/api.test.ts src/utils/whatsapp.test.ts src/utils/booking.test.ts src/workflow.test.ts",
+    "test:workflow": "npm run test -w @forest-side/api -- tests/workflow.test.ts",
+    "test:staging": "node scripts/test-staging-workflows.mjs",
     "preview": "vite preview",
     "dev:api": "npm run dev -w @forest-side/api",
     "build:api": "npm run build -w @forest-side/api",

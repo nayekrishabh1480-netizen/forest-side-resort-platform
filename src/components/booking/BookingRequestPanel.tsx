@@ -352,7 +352,7 @@ export function BookingRequestPanel() {
                     autoComplete="tel"
                     minLength={7}
                     maxLength={40}
-                    pattern="\+?[0-9\s().-]{7,40}"
+                    pattern="\+?[0-9\s\(\).\-]{7,40}"
                     title="Use 7–40 characters containing a phone number, spaces or common phone punctuation."
                     placeholder="+91 98..."
                     className="h-11 rounded-xl border border-[#183C32]/15 bg-[#F8F7F2] px-3.5 text-sm text-[#102B24]"
